@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>Alcance radioeléctrico — Heynner Ruiz</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icon.svg">
+  <meta name="theme-color" content="#13294B">
+  <style>
+    body { font-family: system-ui, sans-serif; background: #F7F9FC; color: #13294B; margin: 0; padding: 16px; }
+    .card { max-width: 480px; margin: 0 auto; background: #fff; border-radius: 12px; padding: 18px; box-shadow: 0 2px 10px rgba(0,0,0,0.08); }
+    h1 { font-size: 1.25rem; margin: 0 0 4px; }
+    .sub { font-size: 0.85rem; color: #555; margin-bottom: 14px; }
+    label { display: block; font-weight: 600; font-size: 0.9rem; margin-top: 10px; }
+    input, select, button { width: 100%; padding: 10px; margin-top: 4px; border-radius: 8px; border: 1px solid #cbd5e1; box-sizing: border-box; font-size: 1rem; }
+    button { background: #13294B; color: #fff; border: none; font-weight: 700; margin-top: 14px; cursor: pointer; }
+    .tabs { display: flex; gap: 8px; margin-bottom: 12px; }
+    .tab { flex: 1; padding: 8px; border-radius: 8px; border: 1px solid #13294B; background: #fff; color: #13294B; font-weight: 600; cursor: pointer; }
+    .tab.active { background: #13294B; color: #fff; }
+    .res { margin-top: 14px; padding: 12px; background: #eef4fa; border-left: 4px solid #13294B; border-radius: 6px; font-size: 0.95rem; }
+    svg { width: 100%; height: auto; margin-top: 14px; border: 1px solid #e2e8f0; border-radius: 8px; background: #f8fafc; }
+  </style>
+</head>
+<body>
+<div class="card">
+  <h1>📡 Alcance Radioeléctrico</h1>
+  <div class="sub">U.D.2 · Actividad A16 · Alumno: Heynner Ruiz</div>
+  <div class="tabs">
+    <button type="button" class="tab active" id="btnM1" onclick="cambiarModo(1)">Modo 1: Alcance</button>
+    <button type="button" class="tab" id="btnM2" onclick="cambiarModo(2)">Modo 2: Altura</button>
+  </div>
+
+  <label>Factor de refracción K (Nivel 2):</label>
+  <select id="factorK">
+    <option value="1.3333333333" selected>K = 4/3 (Estándar, coef. 17)</option>
+    <option value="1">K = 1 (Óptico sin refracción, coef. 12,74)</option>
+    <option value="0.6666666667">K = 2/3 (Subrefracción, coef. 8,49)</option>
+  </select>
+
+  <div id="inputsM1">
+    <label>Altura antena Tx (m):</label><input type="number" id="hTx" value="15" step="0.1">
+    <label>Altura antena Rx (m):</label><input type="number" id="hRx" value="1.5" step="0.1">
+  </div>
+  <div id="inputsM2" style="display:none;">
+    <label>Distancia objetivo r (km):</label><input type="number" id="distObj" value="50" step="0.1">
+    <label>Altura del otro extremo (m):</label><input type="number" id="hOtro" value="2.5" step="0.1">
+  </div>
+
+  <button type="button" onclick="ejecutarCalculo()">Calcular enlace</button>
+  <div class="res" id="resultado" style="display:none;"></div>
+  <svg id="svgEnlace" viewBox="0 0 440 190"></svg>
+</div>
+
+<script>
+// ==================== LÓGICA DE CÁLCULO (SEPARADA DE LA INTERFAZ) ====================
+function horizonte(h, K) {
+  const coef = Math.abs(K - 4/3) < 1e-4 ? 17 : 12.74 * K;
+  return Math.sqrt(coef * Math.max(0, h));
+}
+
+function alcance(hTx, hRx, K) {
+  const dTx = horizonte(hTx, K);
+  const dRx = horizonte(hRx, K);
+  return { dTx: dTx, dRx: dRx, total: dTx + dRx };
+}
+
+function alturaNecesaria(distanciaKm, hOtro, K) {
+  const coef = Math.abs(K - 4/3) < 1e-4 ? 17 : 12.74 * K;
+  const dOtro = horizonte(hOtro, K);
+  if (dOtro >= distanciaKm) {
+    return { hNecesaria: 0, dOtro: dOtro, dReq: 0, cubreSolo: true };
+  }
+  const dReq = distanciaKm - dOtro;
+  const hNec = (dReq * dReq) / coef;
+  return { hNecesaria: hNec, dOtro: dOtro, dReq: dReq, cubreSolo: false };
+}
+
+// ==================== CONTROL DE INTERFAZ Y GRÁFICO SVG ====================
+let modoActual = 1;
+function cambiarModo(m) {
+  modoActual = m;
+  document.getElementById('inputsM1').style.display = m === 1 ? 'block' : 'none';
+  document.getElementById('inputsM2').style.display = m === 2 ? 'block' : 'none';
+  document.getElementById('btnM1').className = m === 1 ? 'tab active' : 'tab';
+  document.getElementById('btnM2').className = m === 2 ? 'tab active' : 'tab';
+}
+
+function ejecutarCalculo() {
+  const K = parseFloat(document.getElementById('factorK').value);
+  const box = document.getElementById('resultado');
+  let h1 = 0, h2 = 0, d1 = 0, d2 = 0, total = 0, html = "";
+
+  if (modoActual === 1) {
+    h1 = parseFloat(document.getElementById('hTx').value) || 0;
+    h2 = parseFloat(document.getElementById('hRx').value) || 0;
+    const res = alcance(h1, h2, K);
+    const opt = alcance(h1, h2, 1);
+    d1 = res.dTx; d2 = res.dRx; total = res.total;
+    html = `<strong>Horizonte Tx:</strong> ${d1.toFixed(2)} km<br>
+            <strong>Horizonte Rx:</strong> ${d2.toFixed(2)} km<br>
+            <strong>Alcance máximo:</strong> ${total.toFixed(2)} km<br>
+            <small>Comparativa óptica (K=1): ${opt.total.toFixed(2)} km</small>`;
+  } else {
+    const dist = parseFloat(document.getElementById('distObj').value) || 0;
+    h2 = parseFloat(document.getElementById('hOtro').value) || 0;
+    const res = alturaNecesaria(dist, h2, K);
+    d2 = res.dOtro; d1 = res.dReq; h1 = res.hNecesaria; total = dist;
+    if (res.cubreSolo) {
+      html = `<strong>Aviso:</strong> El otro extremo (${h2} m) ya alcanza ${d2.toFixed(2)} km por sí solo, cubriendo los ${dist} km sin requerir altura adicional (0 m).`;
+    } else {
+      html = `<strong>Horizonte otro extremo:</strong> ${d2.toFixed(2)} km<br>
+              <strong>Tramo restante:</strong> ${d1.toFixed(2)} km<br>
+              <strong>Altura necesaria:</strong> ${h1.toFixed(2)} m`;
+    }
+  }
+  box.innerHTML = html;
+  box.style.display = 'block';
+  dibujarSVG(h1, h2, d1, d2, total);
+}
+
+function dibujarSVG(h1, h2, d1, d2, total) {
+  const svg = document.getElementById('svgEnlace');
+  const maxH = Math.max(h1, h2, 10);
+  const px1 = 20 + (h1 / maxH) * 55;
+  const px2 = 20 + (h2 / maxH) * 55;
+  const yBase = 155, x1 = 60, x2 = 380;
+  const xTang = total > 0 ? x1 + (d1 / total) * (x2 - x1) : 220;
+  svg.innerHTML = `
+    <path d="M 10 ${yBase+20} Q 220 ${yBase-40} 430 ${yBase+20}" fill="#d1fae5" stroke="#059669" stroke-width="2"/>
+    <line x1="${x1}" y1="${yBase-5}" x2="${x1}" y2="${yBase-5-px1}" stroke="#13294B" stroke-width="4"/>
+    <circle cx="${x1}" cy="${yBase-5-px1}" r="4" fill="#F2B134"/>
+    <line x1="${x2}" y1="${yBase-5}" x2="${x2}" y2="${yBase-5-px2}" stroke="#13294B" stroke-width="4"/>
+    <circle cx="${x2}" cy="${yBase-5-px2}" r="4" fill="#F2B134"/>
+    <line x1="${x1}" y1="${yBase-5-px1}" x2="${x2}" y2="${yBase-5-px2}" stroke="#d55e00" stroke-width="1.8" stroke-dasharray="5,3"/>
+    <circle cx="${xTang}" cy="${yBase-10}" r="4" fill="#13294B"/>
+    <text x="${x1}" y="${yBase-12-px1}" font-size="10" font-weight="bold" text-anchor="middle">Tx ${h1.toFixed(1)}m</text>
+    <text x="${x2}" y="${yBase-12-px2}" font-size="10" font-weight="bold" text-anchor="middle">Rx ${h2.toFixed(1)}m</text>
+    <text x="${(x1+xTang)/2}" y="176" font-size="10" fill="#13294B" text-anchor="middle">d1=${d1.toFixed(1)}km</text>
+    <text x="${(xTang+x2)/2}" y="176" font-size="10" fill="#13294B" text-anchor="middle">d2=${d2.toFixed(1)}km</text>
+    <text x="220" y="18" font-size="11" font-weight="bold" fill="#13294B" text-anchor="middle">Alcance total: ${total.toFixed(2)} km</text>
+  `;
+}
+ejecutarCalculo();
+</script>
+</body>
+</html>
